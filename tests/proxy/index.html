@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Test du proxy HTTP</title>
+    <link rel="stylesheet" href="/tests/proxy/assets/style.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="/tests/proxy/assets/proxy.svg" alt="Proxy HTTP">
+        <div>
+          <p class="eyebrow">WebScope</p>
+          <h1>Vérification du proxy HTTP</h1>
+        </div>
+      </header>
+
+      <section class="status-grid">
+        <article>
+          <span>Proxy attendu</span>
+          <strong>127.0.0.1:8888</strong>
+        </article>
+        <article>
+          <span>Serveur attendu</span>
+          <strong>127.0.0.1:8000</strong>
+        </article>
+        <article>
+          <span>Cache Redis</span>
+          <strong id="cache-summary">À vérifier</strong>
+        </article>
+      </section>
+
+      <section class="panel">
+        <h2>Scénarios réseau</h2>
+        <div class="actions">
+          <button data-test="html" type="button">GET HTML</button>
+          <button data-test="css" type="button">GET CSS</button>
+          <button data-test="javascript" type="button">GET JavaScript</button>
+          <button data-test="json" type="button">GET JSON</button>
+          <button data-test="svg" type="button">GET SVG</button>
+          <button data-test="products" type="button">GET produits</button>
+          <button data-test="missing" type="button">GET 404</button>
+          <button data-test="no-store" type="button">GET sans cache</button>
+        </div>
+      </section>
+
+      <section class="panel auth-panel">
+        <h2>Authentification et cookies</h2>
+        <p>Identifiants de démonstration : <code>demo</code> / <code>proxy123</code></p>
+        <div class="actions">
+          <button data-test="login" type="button">Connexion + cookie</button>
+          <button data-test="session" type="button">Vérifier la session</button>
+          <button data-test="logout" type="button">Déconnexion</button>
+          <button data-test="proxy-auth" type="button">Authentification proxy 407</button>
+        </div>
+        <p id="cookie-status">Aucune connexion testée.</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-heading">
+          <h2>Résultat</h2>
+          <button id="clear-log" type="button">Effacer</button>
+        </div>
+        <pre id="proxy-result">Choisissez un scénario réseau.</pre>
+        <div id="exchange-log" aria-live="polite"></div>
+      </section>
+    </main>
+    <script src="/tests/proxy/assets/app.js"></script>
+  </body>
+</html>

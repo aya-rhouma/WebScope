@@ -1,0 +1,5 @@
+{
+  "project": "WebScope",
+  "format": "JSON",
+  "features": ["GET", "POST", "PUT", "DELETE", "Cache", "SQLite"]
+}

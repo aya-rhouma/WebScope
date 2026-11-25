@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Page de test MyHTTP</title>
+    <link rel="icon" type="image/svg+xml" href="/tests/assets/link.svg">
+    <link rel="stylesheet" href="/tests/assets/style.css">
+  </head>
+  <body>
+    <main class="card">
+      <img class="logo" src="/tests/assets/link.svg" alt="Lien HTTP">
+      <h1>Cas de test HTTP réel</h1>
+      <p>Cette page charge ses ressources locales et appelle l'API FastAPI.</p>
+
+      <section class="test-group">
+        <h2>Ressources chargées</h2>
+        <button data-action="html" type="button">Afficher HTML</button>
+        <button data-action="text" type="button">Lire texte</button>
+        <button data-action="json" type="button">Lire JSON</button>
+        <button data-action="xml" type="button">Lire XML</button>
+        <a class="button-link" href="/tests/assets/link.svg" target="_blank">Ouvrir SVG</a>
+      </section>
+
+      <section class="test-group">
+        <h2>API HTTP</h2>
+        <button data-action="get-products" type="button">GET produits</button>
+        <button data-action="post-product" type="button">POST produit</button>
+        <button data-action="put-product" type="button">PUT produit créé</button>
+        <button data-action="delete-product" type="button">DELETE produit créé</button>
+        <button data-action="etag" type="button">GET ETag</button>
+        <button data-action="etag-cached" type="button">GET ETag conditionnel</button>
+      </section>
+
+      <section class="test-group">
+        <h2>Erreurs</h2>
+        <button data-action="missing-route" type="button">404 route</button>
+        <button data-action="missing-product" type="button">404 produit</button>
+        <button data-action="invalid-product" type="button">422 JSON invalide</button>
+      </section>
+
+      <section class="response">
+        <h2>Réponse</h2>
+        <div class="status-row">
+          <span id="status" class="status">En attente</span>
+          <span id="duration" class="duration"></span>
+        </div>
+        <pre id="result">En attente d'une requête...</pre>
+      </section>
+    </main>
+    <script src="/tests/assets/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,22 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+http_history.sqlite3
+http_history.sqlite3-*
+
+# Logs and runtime data
+*.log
+proxy_events.jsonl
+taches.md
+tests/cookies/*
+!tests/cookies/.gitkeep
+
+# Local environment and editor files
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini

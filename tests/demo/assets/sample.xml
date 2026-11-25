@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<test>
+  <name>WebScope</name>
+  <format>XML</format>
+  <feature>Proxy</feature>
+</test>
