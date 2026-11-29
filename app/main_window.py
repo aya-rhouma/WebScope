@@ -1,6 +1,7 @@
 """Fenêtre de navigateur principale pour le MVP WebScope."""
 from urllib.parse import quote, quote_plus
 from http import HTTPStatus
+import base64
 import re
 import html
 import json
@@ -32,10 +33,11 @@ HOME_HTML = """
 <!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>WebScope</title><style>
 *{box-sizing:border-box}body{margin:0;background:PAGE_BG;color:PAGE_TEXT;font:16px system-ui,sans-serif}
-main{max-width:760px;margin:14vh auto;padding:36px}h1{font-size:42px;margin:0 0 8px;color:PAGE_TEXT}
+main{max-width:760px;margin:14vh auto;padding:36px}.brand{display:flex;align-items:center;gap:18px;margin-bottom:10px}
+.brand img{width:76px;height:76px;object-fit:contain;border-radius:16px}.brand h1{font-size:42px;margin:0;color:PAGE_TEXT}
 p{color:PAGE_MUTED;line-height:1.6}.mark{color:PAGE_ACCENT}.hint{margin-top:30px;padding:16px 20px;
 border:1px solid PAGE_BORDER;border-radius:12px;background:PAGE_CARD;font-size:14px}
-</style><main><h1>WebScope</h1>
+</style><main><div class="brand"><img src="LOGO_SRC" alt="Logo WebScope"><h1>WebScope</h1></div>
 <p>Un navigateur de bureau pour explorer le Web et comprendre les échanges HTTP.</p>
 <div class="hint">Saisissez une adresse Web dans la barre ci-dessus pour commencer.<br>
 Exemples locaux : <b>http://127.0.0.1:8000/</b><br>
@@ -55,6 +57,12 @@ def home_url(dark: bool = False) -> QUrl:
     page = HOME_HTML
     for token, value in palette.items():
         page = page.replace(token, value)
+    logo_path = Path(__file__).parent / "icons" / "logo.png"
+    if logo_path.is_file():
+        logo_data = base64.b64encode(logo_path.read_bytes()).decode("ascii")
+        page = page.replace("LOGO_SRC", f"data:image/png;base64,{logo_data}")
+    else:
+        page = page.replace("LOGO_SRC", "")
     return QUrl("data:text/html;charset=utf-8," + quote(page))
 
 
@@ -99,6 +107,9 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("WebScope")
+        self._logo_path = Path(__file__).parent / "icons" / "logo.png"
+        if self._logo_path.is_file():
+            self.setWindowIcon(QIcon(str(self._logo_path)))
         self.resize(1280, 820)
         self.setMinimumSize(760, 520)
         self.dark_theme = False
@@ -140,7 +151,7 @@ class MainWindow(QMainWindow):
         self._proxy_event_timer.start()
         self._display_urls = {}
         self._response_documents = {}
-        self.statusBar().showMessage("L'intercepteur montre les métadonnées de requête disponibles; il ne capture pas les réponses.")
+        self.statusBar().showMessage("Les réponses HTTP sont récupérées via le proxy lorsqu'elles sont disponibles.")
 
         self.root = QWidget()
         self.root_layout = QVBoxLayout(self.root)
@@ -180,6 +191,7 @@ class MainWindow(QMainWindow):
         self.method_selector = QComboBox()
         self.method_selector.addItems(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
         self.method_selector.setToolTip("Méthode HTTP de la requête")
+        self.method_selector.currentTextChanged.connect(self._set_page_http_method)
         navigation_layout.addWidget(self.method_selector)
         self.address_bar = AddressBar(self._svg_icon("close", "#334155"))
         self.address_bar.setPlaceholderText("URL ou recherche Web")
@@ -460,7 +472,9 @@ class MainWindow(QMainWindow):
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            self.inspector.add_request(event)
+            event["_inspector_received_at"] = time.monotonic()
+            if not self.inspector.attach_response(event):
+                self.inspector.add_request(event)
             self.inspector.add_history(event)
             self.inspector.add_cookie_event(event)
             if event.get("cache_status"):
@@ -551,7 +565,7 @@ class MainWindow(QMainWindow):
         settings.setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
         view.urlChanged.connect(lambda changed, v=view: self._url_changed(v, changed))
         view.titleChanged.connect(lambda title, v=view: self._title_changed(v, title))
-        view.loadFinished.connect(lambda _ok, v=view: self._sync_navigation() if v is self.current_view() else None)
+        view.loadFinished.connect(lambda _ok, v=view: self._page_load_finished(v))
         index = self.view_stack.addWidget(view)
         self.tabs.addTab("Nouvel onglet")
         close_button = QToolButton(self.tabs)
@@ -577,6 +591,17 @@ class MainWindow(QMainWindow):
             self._reset_http_panels()
         view.setUrl(url or home_url(self.dark_theme))
         return view
+
+    def _set_page_http_method(self, method: str) -> None:
+        """Expose le choix de méthode aux applications de démonstration."""
+        script = f"window.WebScopeHttpMethod = {json.dumps(method)};"
+        for index in range(self.view_stack.count()):
+            self.view_stack.widget(index).page().runJavaScript(script)
+
+    def _page_load_finished(self, view: QWebEngineView) -> None:
+        self._set_page_http_method(self.method_selector.currentText())
+        if view is self.current_view():
+            self._sync_navigation()
 
     def close_tab(self, index: int) -> None:
         if index < 0:
@@ -680,7 +705,13 @@ class MainWindow(QMainWindow):
             "response_body": response_body.decode("utf-8", errors="replace"),
             "response_body_size": len(response_body),
             "duration_ms": duration_ms,
-            "error": reply.errorString() if reply.error() else "",
+            # Qt may report a generic reply error even when an HTTP response
+            # with a successful status and body was received through a proxy.
+            "error": (
+                reply.errorString()
+                if reply.error() and not (isinstance(status_code, int) and 200 <= status_code < 400)
+                else ""
+            ),
             "cache_status": cache_status,
             "proxy": proxy_origin,
         }

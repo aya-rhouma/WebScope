@@ -68,9 +68,9 @@ def home() -> str:
     return """
     <!doctype html>
     <html lang="fr">
-      <head><meta charset="utf-8"><title>MyHTTP Local Server</title></head>
+      <head><meta charset="utf-8"><title>WebScope</title></head>
       <body style="font-family:system-ui;padding:24px">
-        <h1>Serveur local MyHTTP</h1>
+        <h1>WebScope</h1>
         <p>Endpoints disponibles : <code>/api/products</code></p>
       </body>
     </html>

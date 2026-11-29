@@ -34,9 +34,10 @@ Le proxy utilise Redis pour les réponses GET/HEAD locales publiques avec
 affiche les événements MISS, HIT et REVALIDATED. Les réponses `private`,
 `no-store` et les requêtes authentifiées ne sont pas mises en cache.
 
-Redis doit être lancé sur `127.0.0.1:6379` avant la démonstration. En son
-absence, le proxy continue le transfert vers le serveur et affiche
-`UNAVAILABLE` dans le journal plutôt que de servir une réponse périmée.
+Redis sur `127.0.0.1:6379` est utilisé en priorité. En son absence, le proxy
+emploie un cache mémoire local pour les réponses cacheables; les événements
+correspondants indiquent `MEMORY_MISS` puis `MEMORY_HIT`. Ce cache disparaît au
+redémarrage du proxy.
 
 ## Historique des échanges
 
@@ -75,6 +76,42 @@ http://127.0.0.1:8000/tests
 Cette page charge ses fichiers HTML, CSS, JavaScript et SVG depuis le serveur
 local, puis déclenche des requêtes GET, POST et 404 directement depuis le
 navigateur créé par l'application.
+
+### Tester FixIt Campus avec WebScope
+
+Les commandes suivantes lancent FixIt sur le port `8010` et WebScope avec son
+proxy sur le port `8888`. Ouvrez deux fenêtres PowerShell et gardez-les
+ouvertes pendant les essais. Dans le premier terminal, placez-vous à la racine
+du dossier `FixItCampus`; dans le second, à la racine du projet WebScope.
+
+Dans la première fenêtre, démarrez FixIt :
+
+```powershell
+$env:FIXIT_DATABASE = "$env:TEMP\fixit-campus-webscope.sqlite3"
+$env:FIXIT_UPLOAD_DIR = "$env:TEMP\fixit-campus-webscope-uploads"
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8010
+```
+
+Dans la seconde fenêtre, démarrez WebScope :
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+python main.py
+```
+
+Pour inspecter les réponses des appels effectués par les formulaires du vrai
+site, ouvrez `http://fixit.test/`. Cet alias est routé par le proxy vers FixIt
+sur `127.0.0.1:8010`; son nom évite le contournement du proxy par Chromium pour
+les requêtes loopback. Il permet à l'inspecteur d'associer les réponses du
+proxy aux appels Fetch du site. Pour les essais manuels des méthodes, ouvrez
+`http://fixit.test/api/demo/resource`. Le cache se teste à
+`http://fixit.test/api/demo/cache`, et l'en-tête `Accept` à
+`http://fixit.test/api/demo/accept-html`. FixIt conserve ses données de
+démonstration dans les fichiers définis sous `$env:TEMP`. Redis est facultatif;
+le proxy passe au cache mémoire s'il n'est pas disponible.
+
+Les rapports des essais FixIt sont conservés avec le dossier FixItCampus,
+qui reste séparé de ce dépôt WebScope.
 
 ## Validation et démonstration
 
@@ -120,8 +157,8 @@ réouverture de la base.
 
 ### Dépannage
 
-- Si Redis n'est pas disponible, le proxy continue vers le serveur et affiche
-  `UNAVAILABLE`; l'application reste utilisable.
+- Si Redis n'est pas disponible, le proxy utilise son cache mémoire pour les
+  réponses cacheables; l'application reste utilisable.
 - Si le proxy ou FastAPI était déjà démarré, l'application réutilise le service
   existant sur les ports `8888` et `8000`.
 - Les erreurs réseau, 404 et 502 sont affichées avec leur statut et leur corps

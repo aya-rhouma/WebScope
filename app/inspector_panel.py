@@ -1,7 +1,11 @@
 """Inspecteur des échanges HTTP visibles par WebScope."""
 
-from PySide6.QtCore import Qt
+import base64
+import time
 from http import HTTPStatus
+from urllib.parse import urlsplit
+
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDockWidget, QLabel, QListWidget, QListWidgetItem, QSplitter, QTabWidget,
     QTextEdit, QVBoxLayout, QWidget,
@@ -67,17 +71,115 @@ class InspectorPanel(QDockWidget):
         )
 
     def add_request(self, request: dict) -> None:
+        request = self._with_full_response_body(request)
+        if request.get("status") is None and request.get("status_code") is None:
+            # The proxy log is polled asynchronously, so its completed entry
+            # can reach the UI just before Qt delivers the matching request.
+            now = time.monotonic()
+            for index in range(self.requests.count()):
+                item = self.requests.item(index)
+                completed = item.data(Qt.ItemDataRole.UserRole) or {}
+                seen_at = completed.get("_inspector_received_at")
+                if (
+                    completed.get("status") is not None
+                    and not completed.get("_interceptor_attached")
+                    and seen_at is not None
+                    and now - seen_at < 3
+                    and completed.get("method") == request.get("method")
+                    and self._normalized_url(completed.get("url", ""))
+                    == self._normalized_url(request.get("url", ""))
+                ):
+                    merged = {**request, **completed}
+                    merged["transaction_id"] = request.get("transaction_id") or completed.get("transaction_id")
+                    merged["kind"] = "Requête HTTP observable · réponse capturée via le proxy"
+                    merged["_interceptor_attached"] = True
+                    item.setData(Qt.ItemDataRole.UserRole, merged)
+                    item.setText(
+                        f"{request['method']}  {request['url']}  ·  HTTP · réponse capturée"
+                    )
+                    self.requests.setCurrentItem(item)
+                    self.detail_tabs.setCurrentIndex(1)
+                    return
+
         scheme = request.get("scheme", "http")
         scheme_note = "HTTPS · contenu chiffré" if scheme == "https" else "HTTP"
         item = QListWidgetItem(f"{request['method']}  {request['url']}  ·  {scheme_note}")
         item.setData(Qt.ItemDataRole.UserRole, request)
         self.requests.insertItem(0, item)
         self.requests.setCurrentItem(item)
+        if request.get("status") is not None or request.get("status_code") is not None:
+            self.detail_tabs.setCurrentIndex(1)
         while self.requests.count() > 500:
             self.requests.takeItem(self.requests.count() - 1)
         self.summary.setText(
             f"{self.requests.count()} échange(s) · cache: {self.cache_events.count()} événement(s)"
         )
+
+    @staticmethod
+    def _normalized_url(value: str) -> tuple:
+        parsed = urlsplit(value)
+        scheme = parsed.scheme.lower()
+        port = parsed.port or (443 if scheme == "https" else 80)
+        return scheme, (parsed.hostname or "").lower(), port, parsed.path or "/", parsed.query
+
+    @staticmethod
+    def _with_full_response_body(event: dict) -> dict:
+        encoded_body = event.get("response_body_base64")
+        if not encoded_body:
+            return event
+        try:
+            body = base64.b64decode(encoded_body, validate=True)
+        except (ValueError, TypeError):
+            return event
+
+        content_type = str(event.get("response_content_type", "")).lower()
+        is_binary = content_type.startswith(("image/", "audio/", "video/", "application/pdf", "application/octet-stream"))
+        if is_binary:
+            display_body = "Corps binaire complet (Base64) :\n" + base64.b64encode(body).decode("ascii")
+        else:
+            try:
+                display_body = body.decode("utf-8")
+            except UnicodeDecodeError:
+                display_body = "Corps non UTF-8 complet (Base64) :\n" + base64.b64encode(body).decode("ascii")
+        return {**event, "response_body": display_body}
+
+    def attach_response(self, event: dict) -> bool:
+        """Complète une requête WebEngine avec la réponse capturée par le proxy."""
+        event = self._with_full_response_body(event)
+        method = event.get("method")
+        url = event.get("url", "")
+        event_url = self._normalized_url(url)
+        transaction_id = event.get("transaction_id")
+        candidates = []
+        for index in range(self.requests.count()):
+            item = self.requests.item(index)
+            request = item.data(Qt.ItemDataRole.UserRole) or {}
+            if (
+                request.get("method") == method
+                and self._normalized_url(request.get("url", "")) == event_url
+                and "status" not in request
+                and "status_code" not in request
+            ):
+                candidates.append((item, request))
+
+        # Prefer the interceptor ID when the proxy received it. Chromium may
+        # omit the custom header on some navigations, so fall back to the
+        # newest pending request with the same method and normalized URL.
+        match = next(
+            ((item, request) for item, request in candidates
+             if transaction_id and request.get("transaction_id") == transaction_id),
+            candidates[0] if candidates else None,
+        )
+        if match:
+            item, request = match
+            completed = {**request, **event}
+            completed["kind"] = "Requête HTTP observable · réponse capturée via le proxy"
+            item.setData(Qt.ItemDataRole.UserRole, completed)
+            if self.requests.currentItem() is item:
+                self._show_details(item)
+                self.detail_tabs.setCurrentIndex(1)
+            return True
+        return False
 
     def add_history(self, transaction: dict) -> None:
         status = transaction.get("status", "—")
@@ -99,13 +201,14 @@ class InspectorPanel(QDockWidget):
             or "[::1]" in url
         ):
             return
-        headers = event.get("headers", {}) or {}
+        headers = event.get("request_headers", event.get("headers", {})) or {}
         response_headers = event.get("response_headers", {}) or {}
         request_cookie = next(
             (value for name, value in headers.items() if name.lower() == "cookie"),
             "",
         )
-        set_cookie = next(
+        set_cookie_values = event.get("set_cookie_values") or response_headers.get("set_cookie_values") or []
+        set_cookie = "\n".join(set_cookie_values) if set_cookie_values else next(
             (value for name, value in response_headers.items()
              if name.lower() == "set-cookie"),
             next(
@@ -268,11 +371,11 @@ class InspectorPanel(QDockWidget):
         if item is None:
             return
         request = item.data(Qt.ItemDataRole.UserRole)
-        headers = request.get("headers", {})
+        headers = request.get("request_headers", request.get("headers", {}))
         header_text = "\n".join(f"{name}: {value}" for name, value in headers.items()) or "Aucun en-tête accessible"
-        request_body = request.get("body")
+        request_body = request.get("request_body", request.get("body"))
         if request_body is None:
-            body_note = "Non accessible via QWebEngineUrlRequestInterceptor."
+            body_note = "Non accessible pour cette requête."
         else:
             body_note = request_body or "(vide)"
         request_details = (
@@ -285,7 +388,8 @@ class InspectorPanel(QDockWidget):
             request_details += f"\n\nTaille du corps : {request['request_body_size']} octet(s)"
         if request.get("proxy"):
             request_details += f"\nPassage par le proxy : {request['proxy']}"
-        if "status" not in request:
+        status = request.get("status_code", request.get("status"))
+        if status is None:
             response_details = (
                 "Le statut, les en-têtes et le corps de cette réponse ne sont pas fournis par "
                 "QWebEngineUrlRequestInterceptor. Ils seront disponibles pour les requêtes manuelles "
@@ -297,7 +401,6 @@ class InspectorPanel(QDockWidget):
                 f"{name}: {value}" for name, value in response_headers.items()
             ) or "Aucun en-tête reçu"
             response_body = request.get("response_body") or "(vide)"
-            status = request.get("status")
             status_label = request.get("status_label")
             if not status_label and isinstance(status, int):
                 status_label = HTTPStatus(status).phrase if status in HTTPStatus._value2member_map_ else ""
